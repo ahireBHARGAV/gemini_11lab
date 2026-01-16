@@ -1,0 +1,150 @@
+PROJECT EXPLANATION: VoiceOF (Voice Optimized Frontend)
+=========================================================
+
+1. PROJECT OVERVIEW
+-------------------
+VoiceOF is a minimal, high-performance React application designed to be an AI voice assistant. 
+It combines:
+- GOOGLE GEMINI (Model: gemini-2.5-flash): For intelligent conversational responses.
+- ELEVENLABS TTS (Text-to-Speech): For realistic voice output.
+- WEB SPEECH API (Browser Native): For real-time Speech-to-Text (STT) input.
+
+It features a dark-themed UI, an API key management system with rotation logic to handle rate limits, and a robust error handling system.
+
+2. FILE STRUCTURE
+-----------------
+Root Directory:
+  |-- index.html          (Entry Point)
+  |-- package.json        (Dependencies & Scripts)
+  |-- tailwind.config.js  (Styling Configuration)
+  |-- vite.config.js      (Build Tool Configuration)
+  |-- src/
+      |-- main.jsx        (React Root Render)
+      |-- App.jsx         (Main Component & UI & Logic)
+      |-- api.js          (API Logic & Network Calls)
+      |-- index.css       (Global Styles & Tailwind Imports)
+
+3. DETAILED FILE BREAKDOWN
+--------------------------
+
+A) index.html
+-------------
+- Purpose: The HTML shell that the browser loads first.
+- Key Elements:
+  - <div id="root"></div>: This is where React mounts the entire application.
+  - <script type="module" src="/src/main.jsx"></script>: Loads the JavaScript entry point.
+
+B) src/main.jsx
+---------------
+- Purpose: The JavaScript entry point that boots up React.
+- Logic:
+  - Imports `createRoot` from `react-dom/client`.
+  - Finds the `root` div in `index.html`.
+  - Renders the <App /> component inside <StrictMode>.
+
+C) src/api.js
+-------------
+- Purpose: Handles all external API communications (Gemini & ElevenLabs).
+- Functions:
+
+  1. parseRetryDelaySeconds(errJson)
+     - Helper function.
+     - Look for "RetryInfo" in Google's error response.
+     - Extracts text like "19s" and converts it to integer 19.
+     - Used to know how long to wait if rate-limited.
+
+  2. callGeminiWithRotation(prompt, keys, startIndex)
+     - Purpose: Calls Gemini API with failover protection.
+     - Parameters: 
+       - `prompt`: User's text message.
+       - `keys`: Array of Gemini API keys.
+       - `startIndex`: Which key to start with.
+     - Flow:
+       a. Loops through the `keys` array.
+       b. Sends a POST request to `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`.
+       c. If Success: Returns the text.
+       d. If Error (429 Rate Limit): Parses retry delay, logs warning, and INSTANTLY switches to the next key.
+       e. If Error (401/403 Invalid): Switches to the next key.
+       f. If all keys fail, throws an error (with retry time if available).
+
+  3. speakText(text, apiKey, voiceId)
+     - Purpose: Converts text to audio using ElevenLabs.
+     - Parameters: `text`, `apiKey`, `voiceId` ("Rachel" by default).
+     - Logic:
+       a. Truncates text to 300 characters (`MAX_TTS_CHARS`) to save money/latency.
+       b. Logs the key prefix (4 chars) for debugging.
+       c. Sends POST to `https://api.elevenlabs.io/v1/text-to-speech/{voiceId}`.
+       d. Uses specific voice settings (stability: 0.5, similarity_boost: 0.75) for the "eleven_flash_v2_5" model.
+       e. Receives binary audio blob.
+       f. Creates a browser `URL.createObjectURL(blob)`.
+       g. Plays it immediately using `new Audio(url).play()`.
+
+D) src/App.jsx
+--------------
+- Purpose: The main application component. Handles State, UI, and Events.
+- State Management (useState, useRef):
+  - `messages`: Array of chat objects { role: 'user'|'assistant', text: '...' }.
+  - `input`: Current text in the input box.
+  - `isListening`: Boolean, true when microphone is active.
+  - `geminiKeys`, `elevenLabsKey`: API credentials.
+  - `currentKeyIndex`: Which Gemini key is currently active.
+  - `isLoading`: Boolean, blocks usage while AI thinks.
+
+- Persistent Storage (useEffect):
+  - Automatically loads keys from `localStorage` on boot.
+  - Automatically saves keys to `localStorage` whenever they change.
+
+- Voice Logic (useEffect):
+  - Initializes `window.SpeechRecognition`.
+  - `onstart`: Sets `isListening` to true.
+  - `onend`: Sets `isListening` to false.
+  - `onresult`: 
+    1. Captures spoken text.
+    2. Sets it to `input`.
+    3. Calls `handleSend` IMMEDIATELY (Auto-Send feature).
+
+- Key Handlers:
+  - `handleSend(manualText)`:
+    1. Adds user message to `messages` list.
+    2. Calls `callGeminiWithRotation`.
+    3. Adds AI response to `messages`.
+    4. Calls `speakText` with the AI response.
+    5. Handles errors (e.g., if keys are missing).
+
+- UI Structure (Return JSX):
+  - 1. Sidebar (Left):
+       - Settings for ElevenLabs Key (unrestricted input).
+       - Gemini Key List (Add/Remove keys).
+  - 2. Main Area (Right):
+       - Header: Title "VoiceOF" and Status (Ready/Thinking/Listening).
+       - Chat List: Scrollable area rendering message bubbles (Blue for user, Gray for AI).
+       - Input Area: Text box + Microphone Button + Send Button.
+
+4. STEP-BY-STEP FLOW
+--------------------
+1. User opens the app. `App.jsx` mounts.
+2. `useEffect` loads saved API keys from LocalStorage.
+3. User adds/updates keys in the Sidebar.
+4. User clicks the "Microphone" button.
+5. Browser listens. User speaks "Hello".
+6. `onresult` captures "Hello".
+7. `handleSend("Hello")` is triggered automatically.
+8. `callGeminiWithRotation` sends "Hello" to Google.
+   - If Key #1 is 429 (Rate Limited), it auto-switches to Key #2.
+9. Gemini replies "Hi there!".
+10. `handleSend` receives "Hi there!".
+11. `speakText` sends "Hi there!" to ElevenLabs.
+12. ElevenLabs returns audio.
+13. Browser plays the audio "Hi there!".
+14. User sees the text on screen and hears the voice.
+
+5. ERROR HANDLING
+-----------------
+- If ElevenLabs Key is wrong: It logs "401 Unauthorized" to console but doesn't crash the app.
+- If Gemini Key is wrong: It tries the next key. If all fail, it shows an error message in the chat bubble.
+- If Network fails: It catches the error and alerts the user in the chat.
+
+
+
+localy TTS 
+H TTS free online TTS has devnagri 
